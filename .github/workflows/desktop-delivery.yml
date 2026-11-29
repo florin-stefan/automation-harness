@@ -1,5 +1,6 @@
 name: Desktop delivery
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     tags: ['desktop-v*']
@@ -61,3 +62,4 @@ jobs:
             desktop/dist/cross-platform/${{ matrix.output }}/*.exe
             desktop/dist/cross-platform/${{ matrix.output }}/*.AppImage
           if-no-files-found: error
+          overwrite: true

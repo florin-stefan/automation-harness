@@ -1,0 +1,79 @@
+name: Preview release
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag to verify without publishing
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PREVIEW_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node .github/scripts/preview-release.mjs validate "$PREVIEW_TAG"
+
+  desktop:
+    needs: validate
+    uses: ./.github/workflows/desktop-delivery.yml
+
+  cli:
+    needs: validate
+    uses: ./.github/workflows/cli-delivery.yml
+
+  profile:
+    needs: validate
+    uses: ./.github/workflows/pilot.yml
+
+  prepare:
+    needs: [desktop, cli, profile]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qa-harness-*
+          path: artifacts
+      - run: node .github/scripts/preview-release.mjs assemble "$PREVIEW_TAG" artifacts preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-with-checksums
+          path: preview/
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: prepare
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-with-checksums
+          path: preview
+      - run: node .github/scripts/preview-release.mjs publish "$PREVIEW_TAG" preview
+        env:
+          GH_TOKEN: ${{ github.token }}

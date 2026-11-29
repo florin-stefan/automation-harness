@@ -1,7 +1,9 @@
 name: CLI delivery
 on:
+  workflow_call:
   pull_request:
   push:
+    branches: ['**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +29,7 @@ jobs:
           name: qa-harness-cli
           path: desktop/dist/cli/qa-harness-*.tgz
           if-no-files-found: error
+          overwrite: true
   smoke:
     needs: package
     strategy:

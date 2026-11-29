@@ -310,7 +310,7 @@ npm run start
 npm run dist:cli
 ```
 
-`dist:cli` writes the npm archive under `desktop/dist/cli/`. After installing the pinned Chromium, use `npm run test:cli -- ../dist/cli/qa-harness-0.18.0.tgz` to smoke-test the installed archive on Linux or Windows. The [CLI delivery workflow](.github/workflows/cli-delivery.yml) defines checks for one archive on both platforms. The 0.18.0 CLI passed offline installation, plugin trust, browser checks and report opening from a clean Linux x64 checkout. Native Windows CLI verification is pending.
+`dist:cli` writes the npm archive under `desktop/dist/cli/`. After installing the pinned Chromium, use `npm run test:cli -- ../dist/cli/qa-harness-0.18.0.tgz` to smoke-test the installed archive. The [CLI delivery workflow](.github/workflows/cli-delivery.yml) checks that the same archive installs and runs on Linux and Windows.
 
 On the target desktop OS, use the matching packaging command from `desktop/portable/`.
 
@@ -320,9 +320,22 @@ npm run dist -- --linux AppImage --x64
 npm run dist -- --mac dmg --arm64 --x64
 ```
 
-The [desktop delivery workflow](.github/workflows/desktop-delivery.yml) defines target builds and packaged app smoke checks. To test a local unpacked build, run `node desktop-smoke.mjs <app-executable>`. Set `QA_SMOKE_BROWSER=1` to include a browser and local dev-server check. The 0.18.0 packaged app passed clean-checkout smoke tests on Apple Silicon macOS and in a Linux x64 container. Native Windows desktop and Intel Mac launch validation and hosted Actions runs remain open.
+The [desktop delivery workflow](.github/workflows/desktop-delivery.yml) builds and smoke-tests the packaged app on Windows x64, Linux x64, Intel Mac and Apple Silicon. To test a local unpacked build, run `node desktop-smoke.mjs <app-executable>`. Set `QA_SMOKE_BROWSER=1` to include a browser and local dev-server check.
 
 Run `node assemble-delivery.mjs <package> ...` to collect previews and SHA-256 checksums under `desktop/dist/delivery/`. On macOS or Linux verify with `shasum -a 256 -c SHA256SUMS.txt` from that folder. On Windows compare `Get-FileHash -Algorithm SHA256 <package>` with the published checksum. The previews use development signing where applicable. Public delivery still needs Windows signing and macOS Developer ID signing and notarization.
+
+### Publish a preview
+
+Set the version in `desktop/portable/package.json` and its lockfile, then commit that change. Push a matching `vX.Y.Z` or `vX.Y.Z-preview.N` tag to publish a GitHub prerelease. For example, with package version `0.18.0`, a new preview can use:
+
+```sh
+git tag v0.18.0-preview.2
+git push origin v0.18.0-preview.2
+```
+
+The [Preview release workflow](.github/workflows/preview-release.yml) runs the desktop and CLI matrices and the profile regression proofs. After they pass, it collects the five tested packages, generates `SHA256SUMS.txt`, and uploads the files to a draft. It checks GitHub's uploaded asset digests and the tag's commit before publishing the draft as a prerelease. A failed check prevents publication. Rerunning a failed publication can resume the workflow's draft for the same tag and commit.
+
+To verify the entire build and test pipeline without publishing, run **Preview release** manually from Actions and enter a tag matching the selected branch's package version. The run keeps the packages and checksum file in the `preview-with-checksums` artifact. Existing previews are available on the [Releases page](https://github.com/florin-stefan/automation-harness/releases).
 
 ### Separate native macOS preview
 

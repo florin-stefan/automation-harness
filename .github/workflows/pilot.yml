@@ -1,5 +1,10 @@
 name: Profile pilot
-on: [pull_request, push, workflow_dispatch]
+on:
+  workflow_call:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -31,3 +36,4 @@ jobs:
           name: profile-pilot
           path: qa/artifacts/
           retention-days: 7
+          overwrite: true
