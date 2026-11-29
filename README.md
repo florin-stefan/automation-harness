@@ -310,7 +310,7 @@ npm run start
 npm run dist:cli
 ```
 
-`dist:cli` writes the npm archive under `desktop/dist/cli/`. After installing the pinned Chromium, use `npm run test:cli -- ../dist/cli/qa-harness-0.18.0.tgz` to smoke-test the installed archive on Linux or Windows. The [CLI delivery workflow](.github/workflows/cli-delivery.yml) builds one archive and tests it on both. The 0.16.1 CLI passed Linux x64 and ARM64 container checks for offline installation, pass and fail outcomes, history, report handoff and Chromium rendering. Native Windows CLI verification is pending. Local Windows emulation stopped before Node ran.
+`dist:cli` writes the npm archive under `desktop/dist/cli/`. After installing the pinned Chromium, use `npm run test:cli -- ../dist/cli/qa-harness-0.18.0.tgz` to smoke-test the installed archive on Linux or Windows. The [CLI delivery workflow](.github/workflows/cli-delivery.yml) defines checks for one archive on both platforms. The 0.18.0 CLI passed offline installation, plugin trust, browser checks and report opening from a clean Linux x64 checkout. Native Windows CLI verification is pending.
 
 On the target desktop OS, use the matching packaging command from `desktop/portable/`.
 
@@ -320,7 +320,7 @@ npm run dist -- --linux AppImage --x64
 npm run dist -- --mac dmg --arm64 --x64
 ```
 
-The [desktop delivery workflow](.github/workflows/desktop-delivery.yml) defines target builds and packaged app smoke checks. To test a local unpacked build, run `node desktop-smoke.mjs <app-executable>`. Set `QA_SMOKE_BROWSER=1` to include a browser and local dev-server check. Prior desktop previews passed smoke tests on Apple Silicon macOS and in unpacked Linux x64 and ARM64 containers. Windows desktop previews passed archive checks. Native Windows desktop and Intel Mac launch validation remain open.
+The [desktop delivery workflow](.github/workflows/desktop-delivery.yml) defines target builds and packaged app smoke checks. To test a local unpacked build, run `node desktop-smoke.mjs <app-executable>`. Set `QA_SMOKE_BROWSER=1` to include a browser and local dev-server check. The 0.18.0 packaged app passed clean-checkout smoke tests on Apple Silicon macOS and in a Linux x64 container. Native Windows desktop and Intel Mac launch validation and hosted Actions runs remain open.
 
 Run `node assemble-delivery.mjs <package> ...` to collect previews and SHA-256 checksums under `desktop/dist/delivery/`. On macOS or Linux verify with `shasum -a 256 -c SHA256SUMS.txt` from that folder. On Windows compare `Get-FileHash -Algorithm SHA256 <package>` with the published checksum. The previews use development signing where applicable. Public delivery still needs Windows signing and macOS Developer ID signing and notarization.
 
