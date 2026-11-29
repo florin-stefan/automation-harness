@@ -15,14 +15,18 @@ jobs:
             target: --win nsis --x64
             executable: windows/win-unpacked/QA Harness Desktop.exe
             output: windows
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: --linux AppImage --x64
             executable: linux/linux-unpacked/qa-harness-desktop
             output: linux
-          - os: macos-14
-            target: --mac dmg --arm64 --x64
-            executable: mac/mac-arm64/QA Harness Desktop.app/Contents/MacOS/QA Harness Desktop
-            output: mac
+          - os: macos-15
+            target: --mac dmg --arm64
+            executable: mac-arm64/mac-arm64/QA Harness Desktop.app/Contents/MacOS/QA Harness Desktop
+            output: mac-arm64
+          - os: macos-15-intel
+            target: --mac dmg --x64
+            executable: mac-x64/mac/QA Harness Desktop.app/Contents/MacOS/QA Harness Desktop
+            output: mac-x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -31,6 +35,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
