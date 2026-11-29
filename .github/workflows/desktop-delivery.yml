@@ -1,0 +1,57 @@
+name: Desktop delivery
+on:
+  workflow_dispatch:
+  push:
+    tags: ['desktop-v*']
+permissions:
+  contents: read
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win nsis --x64
+            executable: windows/win-unpacked/QA Harness Desktop.exe
+            output: windows
+          - os: ubuntu-latest
+            target: --linux AppImage --x64
+            executable: linux/linux-unpacked/qa-harness-desktop
+            output: linux
+          - os: macos-14
+            target: --mac dmg --arm64 --x64
+            executable: mac/mac-arm64/QA Harness Desktop.app/Contents/MacOS/QA Harness Desktop
+            output: mac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop/portable
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/portable/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist -- ${{ matrix.target }} -c.directories.output=../dist/cross-platform/${{ matrix.output }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - if: runner.os != 'Linux'
+        run: node desktop-smoke.mjs "../dist/cross-platform/${{ matrix.executable }}"
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node desktop-smoke.mjs "../dist/cross-platform/${{ matrix.executable }}"
+        env:
+          QA_TEST_NO_SANDBOX: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-harness-${{ matrix.output }}
+          path: |
+            desktop/dist/cross-platform/${{ matrix.output }}/*.dmg
+            desktop/dist/cross-platform/${{ matrix.output }}/*.exe
+            desktop/dist/cross-platform/${{ matrix.output }}/*.AppImage
+          if-no-files-found: error

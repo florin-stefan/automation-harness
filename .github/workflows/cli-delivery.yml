@@ -1,0 +1,59 @@
+name: CLI delivery
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: desktop/portable
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/portable/package-lock.json
+      - run: npm ci
+      - run: npm run dist:cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-harness-cli
+          path: desktop/dist/cli/qa-harness-*.tgz
+          if-no-files-found: error
+  smoke:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/portable/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa-harness-cli
+          path: desktop/dist/cli
+      - run: npm ci
+      - if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          sudo apt-get install -y xdg-utils
+          npm run test:cli -- ../dist/cli/qa-harness-*.tgz
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npx.cmd playwright install --only-shell chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = (Get-ChildItem ../dist/cli/qa-harness-*.tgz | Select-Object -First 1).FullName
+          npm.cmd run test:cli -- $archive

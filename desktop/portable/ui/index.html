@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';">
+<title>QA Harness Desktop</title>
+<link rel="stylesheet" href="workspace.css">
+<script type="module" src="workspace.mjs"></script>
+</head>
+<body>
+<header><strong><img class="mark" src="brand/qa-harness-small.png" alt="" width="34" height="34"> QA Harness</strong><nav>
+<button id="project">Open project</button><button id="targets">Targets</button><button id="api-requests">API requests</button><button id="history">History</button><button id="settings">Settings</button>
+</nav></header>
+<main>
+<section class="project"><h1 id="name">Open a project</h1><p id="location"></p><code id="start"></code><button id="plugin-trust" hidden>Plugin trust</button></section>
+<section class="output" aria-label="Run output">
+<p id="status" role="status">Choose a web app folder to discover its checks.</p>
+<div id="reports"></div><pre id="log" tabindex="0"></pre>
+</section>
+<section>
+<div id="picker" hidden><div class="picker-head"><strong>Commands</strong><button id="custom">Project commands</button></div><div id="choices"></div></div>
+<form id="composer">
+<label for="request" class="sr">Request</label><textarea id="request" rows="2" placeholder="Describe a check or type /"></textarea>
+<div class="actions"><button type="button" id="commands">/ Commands</button><button class="primary">Run →</button></div>
+</form>
+</section>
+</main>
+<dialog id="dialog"><header><strong id="dialog-title"></strong><button id="close" aria-label="Close">Close</button></header><section id="dialog-body"></section></dialog>
+</body></html>

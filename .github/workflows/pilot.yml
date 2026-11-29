@@ -1,0 +1,31 @@
+name: Profile pilot
+on: [pull_request, push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble-amd64@sha256:bc6ab0d6d44ff4826e4cb8c1e6d801e185bfc42bb0753f8e2a30efc70db054c7
+      options: --ipc=host
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: qa/package-lock.json
+      - run: npm ci
+      - run: npm run qa -- run pr
+      - run: npm run qa -- prove PROFILE-01
+      - run: npm run qa -- prove review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-pilot
+          path: qa/artifacts/
+          retention-days: 7
