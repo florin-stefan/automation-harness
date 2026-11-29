@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const checksumName = 'SHA256SUMS.txt';
 const readJSON = async file => JSON.parse(await readFile(file, 'utf8'));
@@ -106,6 +107,11 @@ async function publish(tag, version, directory) {
     gh('release', 'create', tag, '--repo', repo, '--verify-tag', '--target', sha,
       '--title', `QA Harness ${tag.slice(1)} Preview`, '--notes', notes, '--draft', '--prerelease');
     release = findRelease();
+    for (let retry = 0; !release && retry < 15; retry++) {
+      await delay(2000);
+      release = findRelease();
+    }
+    if (!release) throw Error(`The new draft for ${tag} is still missing from GitHub's release list after waiting 30 seconds.`);
   }
   const missing = verify(release);
   if (!release.draft) {

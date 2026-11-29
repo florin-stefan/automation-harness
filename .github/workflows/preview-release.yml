@@ -27,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - run: node .github/scripts/preview-release.mjs validate "$PREVIEW_TAG"
+      - run: node --test .github/scripts/preview-release.test.mjs
 
   desktop:
     needs: validate

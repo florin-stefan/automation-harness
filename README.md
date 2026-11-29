@@ -333,7 +333,7 @@ git tag v0.18.0-preview.2
 git push origin v0.18.0-preview.2
 ```
 
-The [Preview release workflow](.github/workflows/preview-release.yml) runs the desktop and CLI matrices and the profile regression proofs. After they pass, it collects the five tested packages, generates `SHA256SUMS.txt`, and uploads the files to a draft. It checks GitHub's uploaded asset digests and the tag's commit before publishing the draft as a prerelease. A failed check prevents publication. Rerunning a failed publication can resume the workflow's draft for the same tag and commit.
+The [Preview release workflow](.github/workflows/preview-release.yml) runs the desktop and CLI matrices and the profile regression proofs. After they pass, it collects the five tested packages, generates `SHA256SUMS.txt`, and waits for GitHub to show the new draft before uploading the files. It checks GitHub's uploaded asset digests and the tag's commit before publishing the draft as a prerelease. A failed check prevents publication. Rerunning a failed publication can resume the workflow's draft for the same tag and commit.
 
 To verify the entire build and test pipeline without publishing, run **Preview release** manually from Actions and enter a tag matching the selected branch's package version. The run keeps the packages and checksum file in the `preview-with-checksums` artifact. Existing previews are available on the [Releases page](https://github.com/florin-stefan/automation-harness/releases).
 
