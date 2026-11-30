@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const script = fileURLToPath(new URL('./preview-release.mjs', import.meta.url));
 
-test('publishes after GitHub briefly omits the new draft from the release list', async t => {
+test('publishes the existing tag after its draft becomes visible', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'qa-release-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const { version } = JSON.parse(await readFile(path.join(repo, 'desktop/portable/package.json'), 'utf8'));
@@ -49,6 +49,9 @@ if (args[0] === 'api' && args[1].includes('/commits/')) {
     console.log('[[]]');
   }
 } else if (args[0] === 'release' && args[1] === 'create') {
+  if (!args.includes('--verify-tag') || args.includes('--target')) {
+    throw Error('Create the release using the existing verified tag.');
+  }
   state.creates++;
   state.release = { tag_name: args[2], draft: true, prerelease: true,
     body: args[args.indexOf('--notes') + 1], assets: [], html_url: 'https://github.com/test/repo/releases/tag/' + args[2] };

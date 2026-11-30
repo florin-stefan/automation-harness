@@ -104,7 +104,8 @@ async function publish(tag, version, directory) {
   if (!release) {
     const notes = `${marker}\n\nPreview builds for ${tag}. The desktop, CLI and profile checks passed.\n\n` +
       `See the [verification run](${GITHUB_SERVER_URL}/${repo}/actions/runs/${GITHUB_RUN_ID}) and verify downloads with \`SHA256SUMS.txt\`. Desktop installers use preview signing.`;
-    gh('release', 'create', tag, '--repo', repo, '--verify-tag', '--target', sha,
+    // An explicit target can require workflow-write permission even for an existing tag.
+    gh('release', 'create', tag, '--repo', repo, '--verify-tag',
       '--title', `QA Harness ${tag.slice(1)} Preview`, '--notes', notes, '--draft', '--prerelease');
     release = findRelease();
     for (let retry = 0; !release && retry < 15; retry++) {
