@@ -5,6 +5,35 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { discover, invocation, put, saveCommand, renderRecipe, history, historyRoot, setTargetProfile, targetProfiles } from './core.mjs';
 import { containedFile, pluginManifest, pluginReport } from './plugins.mjs';
+import { pastedWorkItem, readAzureWorkItem } from './work-items.mjs';
+
+test('imports only Azure work item requirements and keeps the credential on the Azure endpoint', async () => {
+  const token = 'synthetic-read-token';
+  const url = 'https://dev.azure.com/fictional/shop/_workitems/edit/42?tracking=ignore';
+  const item = await readAzureWorkItem({ url, token }, async (endpoint, options) => {
+    assert.equal(endpoint, 'https://dev.azure.com/fictional/_apis/wit/workitems/42?api-version=7.1');
+    assert.equal(options.method, 'GET');
+    assert.equal(options.redirect, 'manual');
+    assert.equal(options.headers.Authorization, 'Basic ' + Buffer.from(':' + token).toString('base64'));
+    return Response.json({ id: 42, fields: {
+      'System.Title': 'Guest can confirm checkout', 'System.WorkItemType': 'Bug',
+      'System.Description': '<p>Open checkout.</p><script>ignored()</script>',
+      'Microsoft.VSTS.Common.AcceptanceCriteria': '<ul><li>Display success &amp; retain the cart ID.</li></ul>',
+      'Microsoft.VSTS.TCM.ReproSteps': '<div>Click Place order</div>', 'System.AssignedTo': { uniqueName: 'private@example.invalid' },
+    } });
+  });
+  assert.deepEqual(item, { source: 'Azure DevOps', reference: 'ADO 42', title: 'Guest can confirm checkout', type: 'Bug',
+    description: 'Open checkout.', acceptance: '- Display success & retain the cart ID.', reproduction: 'Click Place order' });
+  await assert.rejects(readAzureWorkItem({url: url.replace('dev.azure.com','dev.azure.com.example.invalid'), token},
+    () => assert.fail('The adapter must reject unrelated origins before fetching.')), /Azure DevOps Services/);
+  await assert.rejects(readAzureWorkItem({url, token}, async () => new Response(null, {status: 302})), /HTTP 302/);
+});
+
+test('normalizes pasted criteria for Jira and other trackers', () => {
+  assert.deepEqual(pastedWorkItem({title: ' Checkout ', reference: 'SHOP-123', requirements: ' Show the order number. '}),
+    {source: 'Pasted requirements', reference: 'SHOP-123', title: 'Checkout', description: 'Show the order number.'});
+  assert.throws(() => pastedWorkItem({title: 'Checkout', requirements: ' '}), /acceptance criteria/);
+});
 
 test('discovers plugin metadata without executing it and rejects paths outside the project', async () => {
   const folder = await mkdtemp(path.join(tmpdir(), 'qa-plugin-'));

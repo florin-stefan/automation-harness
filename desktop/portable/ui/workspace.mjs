@@ -34,6 +34,7 @@ function setProject(value) {
   $('targets').disabled = !value;
   $('history').disabled = !value;
   $('api-requests').disabled = !target?.api;
+  $('work-item').disabled = !value;
   $('plugin-trust').hidden = !value || value.pluginTrust.state === 'none';
   input.disabled = !value;
   renderPicker();
@@ -69,7 +70,7 @@ function choose(command) {
   const exact = input.value.split(/\s/)[0].toLowerCase() === '/' + command.name.toLowerCase();
   return run('submit', exact ? input.value : '/' + command.name);
 }
-async function run(channel, value) {
+async function run(channel, value, errorOutput) {
   if (busy) return;
   busy = true; $('project').disabled = true; input.disabled = true;
   $('status').textContent = 'Running request…'; $('log').textContent = ''; $('reports').replaceChildren();
@@ -82,8 +83,11 @@ async function run(channel, value) {
     } else if (result?.proposal) {
       $('status').textContent = 'Review the proposed test.';
       const pre = element('pre', result.proposal.diff);
-      show('Review proposed test', pre, button('Discard', async () => { await api.call('approve', false); dialog.close(); $('status').textContent = 'Proposal discarded.'; }),
+      const source = result.proposal.workItem ? [element('p', result.proposal.workItem)] : [];
+      show('Review proposed test', ...source, pre, button('Discard', async () => { await api.call('approve', false); dialog.close(); $('status').textContent = 'Proposal discarded.'; }),
         button('Approve and run', () => { dialog.close(); return run('approve', true); }, true));
+    } else if (result?.handoff) {
+      $('status').textContent = 'Release ' + result.handoff.status.toLowerCase() + ' · ' + result.handoff.candidate;
     } else if (result?.runs) {
       $('status').textContent = result.runs.map(item => item.entry.outcome + ' · ' + item.entry.title).join('  |  ');
       $('log').textContent = result.runs.map(item => item.log).join('\n');
@@ -93,6 +97,7 @@ async function run(channel, value) {
     if (value?.startsWith?.('/')) input.value = '';
   } catch (error) {
     $('status').textContent = message(error);
+    if (errorOutput) errorOutput.textContent = message(error);
   } finally {
     busy = false; $('project').disabled = false; input.disabled = !project; pickerOpen = false;
     renderPicker();
@@ -121,6 +126,111 @@ function field(title, type = 'text', value = '') {
   return [label, control];
 }
 async function refresh() { setProject(await api.call('state')); }
+$('work-item').onclick = () => {
+  const sourceLabel = element('label', 'Source');
+  const source = element('select');
+  source.id = 'work-item-source';
+  sourceLabel.htmlFor = source.id;
+  source.append(new Option('Azure DevOps Services', 'azure'), new Option('Jira Cloud', 'jira'),
+    new Option('Paste from Jira or another tracker', 'paste'));
+  const [urlLabel, url] = field('Work item URL', 'url');
+  const [tokenLabel, token] = field('Azure DevOps read-only token', 'password');
+  const [brokerLabel, broker] = field('Jira OAuth service URL', 'url');
+  const [jiraUrlLabel, jiraUrl] = field('Jira issue URL', 'url');
+  const [jiraFieldLabel, jiraField] = field('Jira requirements field ID (optional)');
+  jiraField.placeholder = 'customfield_12345';
+  const [titleLabel, title] = field('Work item title');
+  const [referenceLabel, reference] = field('Issue ID (optional)');
+  const [requirementsLabel, requirements] = field('Acceptance criteria or bug reproduction and expected result', 'textarea');
+  const error = element('p');
+  error.setAttribute('role', 'status');
+  const jiraNotice = element('p');
+  jiraNotice.setAttribute('role', 'status');
+  let jiraState = {};
+  let importing = false;
+  let connecting = false;
+  const connect = button('Connect Jira', async () => {
+    error.textContent = '';
+    connecting = true;
+    renderSource();
+    try { jiraState = await api.call('jira-connect', broker.value); }
+    catch (failure) { error.textContent = message(failure); }
+    finally { connecting = false; renderSource(); }
+  });
+  const disconnect = button('Disconnect Jira', async () => {
+    jiraState = await api.call('jira-disconnect');
+    renderSource();
+  });
+  const load = button('Import work item', async () => {
+    importing = true;
+    renderSource();
+    error.textContent = 'Importing work item…';
+    try {
+      const drafts = {
+        azure: { source: 'azure', url: url.value, token: token.value },
+        jira: { source: 'jira', url: jiraUrl.value, requirementsField: jiraField.value },
+        paste: { source: 'paste', title: title.value, reference: reference.value, requirements: requirements.value },
+      };
+      const draft = drafts[source.value];
+      token.value = '';
+      const item = await api.call('work-item-import', draft);
+      if (load.isConnected && dialog.open) showWorkItem(item);
+    } catch (failure) {
+      error.textContent = message(failure);
+    } finally {
+      importing = false;
+      renderSource();
+    }
+  }, true);
+  function renderSource() {
+    const azure = source.value === 'azure';
+    const jira = source.value === 'jira';
+    const paste = source.value === 'paste';
+    for (const label of [urlLabel, tokenLabel]) label.hidden = !azure;
+    for (const item of [brokerLabel, jiraUrlLabel, jiraFieldLabel, connect, disconnect, jiraNotice]) item.hidden = !jira;
+    for (const label of [titleLabel, referenceLabel, requirementsLabel]) label.hidden = !paste;
+    const waiting = connecting || jiraState.connecting;
+    source.disabled = importing;
+    broker.disabled = waiting || jiraState.connected;
+    connect.disabled = waiting || jiraState.connected || importing;
+    disconnect.disabled = (!waiting && !jiraState.connected) || importing;
+    jiraNotice.textContent = waiting ? 'Complete Jira authorization in your browser.' : jiraState.connected ? 'Jira connected for this session.' : '';
+    load.disabled = importing || (jira && !jiraState.connected);
+    load.textContent = paste ? 'Review requirements' : 'Import work item';
+  }
+  source.onchange = async () => {
+    error.textContent = '';
+    renderSource();
+    if (source.value === 'jira') {
+      try {
+        jiraState = await api.call('jira-status');
+        if (!broker.value) broker.value = jiraState.broker;
+      } catch (failure) { error.textContent = message(failure); }
+      renderSource();
+    }
+  };
+  renderSource();
+  show('Work item', sourceLabel, source, urlLabel, tokenLabel, brokerLabel, connect, disconnect, jiraNotice,
+    jiraUrlLabel, jiraFieldLabel, titleLabel, referenceLabel, requirementsLabel, load, error);
+};
+
+function showWorkItem(item) {
+  const sections = [['Description', item.description], ['Acceptance criteria', item.acceptance], ['Reproduction', item.reproduction]];
+  const preview = element('pre', sections.filter(([, content]) => content).map(([label, content]) => `${label}\n${content}`).join('\n\n'));
+  preview.className = 'work-item-preview';
+  const [focusLabel, focus] = field('Scenario or expected result (optional)', 'textarea');
+  const error = element('p');
+  error.setAttribute('role', 'status');
+  const draft = button('Draft with OpenAI', async () => {
+    draft.disabled = true;
+    error.textContent = 'Drafting test…';
+    try { await run('work-item-draft', focus.value, error); }
+    finally { draft.disabled = false; }
+  }, true);
+  show('Review work item', element('strong', [item.reference, item.type, item.title].filter(Boolean).join(' · ')), preview, focusLabel,
+    element('p', 'Drafting sends this preview, your focus and selected repository evidence to OpenAI.'), draft, error);
+}
+
 $('project').onclick = async () => {
   try { setProject(await api.call('open-project')); $('status').textContent = project ? 'Ready' : 'Choose a web app folder.'; }
   catch (error) { $('status').textContent = message(error); }
@@ -169,7 +279,12 @@ dialog.addEventListener('close', () => { if ($('dialog-title').textContent === '
 $('history').onclick = async () => {
   try {
     const rows = await api.call('history');
-    show('Run history', ...(rows.length ? rows.map(item => {
+    show('Run history', button('Release handoff', () => {
+      const [label, ref] = field('Candidate commit or tag', 'text', 'HEAD');
+      const generate = runChecks => { dialog.close(); return run('handoff', {ref:ref.value, run:runChecks}); };
+      show('Release handoff', label, button('Build report', () => generate(false)),
+        button('Run checks and build report', () => generate(true), true));
+    }), ...(rows.length ? rows.map(item => {
       const row = element('div'); row.className = 'row';
       row.append(element('span', item.date + ' · ' + item.outcome + ' · ' + item.title + (item.target ? ' · ' + item.target.name : '')),
         button('Open report', () => api.call('report',item.id)));

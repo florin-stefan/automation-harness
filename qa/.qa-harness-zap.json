@@ -1,0 +1,13 @@
+{
+  "origin": "https://tattoo-node-thousands-pasta.trycloudflare.com",
+  "project": "ui",
+  "session": {
+    "cookie": "session"
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/profile"
+    }
+  ]
+}

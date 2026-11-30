@@ -6,11 +6,13 @@ export async function signIn(request: APIRequestContext, id: string) {
 
 export const test = base.extend<{ account: string }>({
   account: async ({ request }, use) => {
-    const seed = await request.post('/seed');
+    const key = process.env.QA_STAGING_PASSWORD;
+    const options = key ? { headers: { 'X-QA-Fixture-Key': key } } : {};
+    const seed = await request.post('/seed', options);
     expect(seed.status()).toBe(201);
     const { id } = await seed.json();
     try { await use(id); }
-    finally { expect((await request.delete('/seed/' + id)).status()).toBe(200); }
+    finally { expect((await request.delete('/seed/' + id, options)).status()).toBe(200); }
   }
 });
 export { expect };

@@ -3,7 +3,7 @@ import { loopbackURL } from './core.mjs';
 const methods = ['get','head','options','post','put','patch','delete'];
 const limit = 2 * 1024 * 1024;
 
-async function readBounded(response, max) {
+export async function readBounded(response, max) {
   if (!response.body) return { text: '', truncated: false };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

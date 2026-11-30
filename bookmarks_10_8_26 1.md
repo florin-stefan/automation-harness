@@ -128,7 +128,7 @@ Validate target URL, environment name, test identity, and output path at startup
 
 ## 5. Build realistic HTTP performance coverage with k6
 
-The desktop pilot runs a fixed k6 smoke against a discovered local dev server and links its report from project history. The measured workload and service-specific thresholds below remain a separate milestone.
+The desktop pilot runs a fixed k6 smoke against a discovered local dev server and links its report from project history. The local PROFILE-01 performance baseline now measures authenticated reads and includes a proof command for correctness, latency, and insufficient load. The reserved target, representative traffic and dataset, and service-approved budgets are pending. [Run the local baseline](README.md#profile-performance-baseline)
 
 1. Pick a measurable transaction. In the profile example, model profile reads and updates using an agreed traffic mix. Estimate arrival rates from representative service traffic. Ensure synthetic accounts, dataset size, and cache behavior resemble the case being evaluated.
 2. Create a low-volume smoke profile that confirms credentials, response semantics, and cleanup. Create a baseline profile with warm-up, a defined steady-state window, and a finite duration. Tag measurements by stable operation name and phase so setup and login do not distort the metric for profile reads.
@@ -140,7 +140,7 @@ The desktop pilot runs a fixed k6 smoke against a discovered local dev server an
 
 ## 6. Add passive security assessment with ZAP
 
-The desktop pilot runs existing Playwright checks through a disposable local ZAP daemon in Safe Mode. It records local coverage and advisory findings in run history. Staging and authenticated route expectations remain a separate milestone.
+Desktop and CLI run existing Playwright checks through a disposable ZAP daemon in Safe Mode. The authenticated staging command preserves Playwright login setup and records required route coverage, incomplete runs, and advisory findings. Validation on the team's staging deployment and the first security-owner triage are pending. [Configure the staging check](README.md#authenticated-zap-checks-on-staging)
 
 Run this as a separate staging job using the same Playwright journey and disposable test identity. Keep proxy overhead outside functional timing and k6 measurements.
 
@@ -176,6 +176,8 @@ Each milestone ends in a demonstrable outcome. Performance and security can proc
 | 3. Performance baseline | Reserved target, workload model, service owner | A reproducible k6 run reports achieved load and budgets. Controlled bad responses, slow responses, and insufficient load have distinct outcomes. |
 | 4. Passive security pilot | Functional slice, staging access, security owner | The report demonstrates authenticated coverage, findings, and reliable handling of empty or partial scans. An owner completes the first triage. |
 | 5. Release handoff | Pilot results and agreed thresholds | A candidate run links the revision to every required result. A second engineer reproduces a failed check from the runbook. |
+
+The release handoff reports Playwright, k6 smoke, and authenticated ZAP results against one committed policy and deployment revision. The GitHub preview workflow uploads its summary and requires fresh Ready evidence before publication. The first run with the team's staging configuration and second-engineer reproduction remain pending. [Release handoff runbook](README.md#release-handoff)
 
 The first implementation ticket should cover the functional slice for a single journey, its good/bad proof, and the full-run timing baseline. Use its measured runtime, setup cost, and failure evidence to size the remaining work. The plan assumes one web application, an HTTP API, CI with job artifacts, and synthetic accounts. The application, CI provider, supported browser matrix, load objectives, and accepted security findings remain product-specific inputs.
 

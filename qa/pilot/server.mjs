@@ -1,10 +1,24 @@
 // An ephemeral, loopback-only application for the PROFILE-01 pilot.
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 
 const profiles = new Map();
 const sessions = new Map();
 const variant = process.env.PROFILE_VARIANT;
+const revision = process.env.QA_PILOT_STAGING_REVISION;
+const stagingKey = process.env.QA_PILOT_STAGING_TOKEN;
+const port = Number(process.env.QA_PILOT_STAGING_PORT ?? 0);
+if ((revision || stagingKey || port) &&
+    (!/^[a-f0-9]{40}$/.test(revision ?? '') || !/^[a-f0-9]{64}$/.test(stagingKey ?? '') ||
+      !Number.isInteger(port) || port < 1 || port > 65535 || variant)) {
+  throw Error('Staging requires the candidate revision, fixture key, and a dedicated loopback port.');
+}
+
+function canManageFixtures(req) {
+  if (!stagingKey) return true;
+  const actual = req.headers['x-qa-fixture-key'] ?? '';
+  return /^[a-f0-9]{64}$/.test(actual) && timingSafeEqual(Buffer.from(actual), Buffer.from(stagingKey));
+}
 const page = `<!doctype html><html lang="en"><title>My profile</title>
 <style>
   body, input, button { font: 16px/1.5 Arial, sans-serif; }
@@ -58,12 +72,15 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify(body));
   }
   const route = req.method + ' ' + req.url;
+  if (revision && route === 'GET /release-revision') return json(200, {revision});
   if (route === 'POST /seed') {
+    if (!canManageFixtures(req)) return json(403, {});
     const id = randomUUID();
     profiles.set(id, 'Before');
     return json(201, { id });
   }
   if (req.method === 'DELETE' && req.url.startsWith('/seed/')) {
+    if (!canManageFixtures(req)) return json(403, {});
     const id = req.url.slice(6);
     profiles.delete(id);
     for (const [session, owner] of sessions) if (owner === id) sessions.delete(session);
@@ -77,7 +94,10 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST' || req.method === 'PUT') {
     try {
       let raw = '';
-      for await (const chunk of req) raw += chunk;
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 4096) return json(413, {});
+      }
       body = JSON.parse(raw) ?? {};
     } catch { return json(400, {}); }
   }
@@ -89,7 +109,10 @@ const server = createServer(async (req, res) => {
   }
   const id = sessions.get(req.headers.cookie?.match(/(?:^|;\s*)session=([^;]+)/)?.[1]);
   if (!id) return json(401, {});
-  if (route === 'GET /api/profile') return json(200, { name: profiles.get(id) });
+  if (route === 'GET /api/profile') {
+    if (variant === 'perf-slow') await new Promise(resolve => setTimeout(resolve, 650));
+    return json(200, { name: variant === 'perf-wrong-payload' ? 'Unexpected' : profiles.get(id) });
+  }
   if (route === 'PUT /api/profile') {
     if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 40) return json(422, {});
     if (process.env.PROFILE_VARIANT !== 'dropped-write') profiles.set(id, body.name);
@@ -98,4 +121,4 @@ const server = createServer(async (req, res) => {
   json(404, {});
 });
 process.on('disconnect', () => process.exit());
-server.listen(0, '127.0.0.1', () => process.send({ url: 'http://127.0.0.1:' + server.address().port }));
+server.listen(port, '127.0.0.1', () => process.send?.({ url: 'http://127.0.0.1:' + server.address().port }));

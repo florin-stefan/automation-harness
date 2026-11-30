@@ -9,7 +9,9 @@
     "test:ui": "node scripts/qa.mjs run ui",
     "test:api": "node scripts/qa.mjs run api",
     "test:visual": "node scripts/qa.mjs run visual",
-    "test:a11y": "node scripts/qa.mjs run a11y"
+    "test:a11y": "node scripts/qa.mjs run a11y",
+    "perf:baseline": "node scripts/performance.mjs run",
+    "perf:prove": "node scripts/performance.mjs prove"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

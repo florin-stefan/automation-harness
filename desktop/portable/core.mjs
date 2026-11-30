@@ -48,6 +48,9 @@ export async function discover(folder, tools = {}) {
     if (config) {
       commands.push(builtIn('playwright','playwright','Run the repository Playwright suite'));
       if (tools.zap) commands.push(builtIn('zap-passive','security','Observe local HTTP through ZAP Safe Mode'));
+      if (tools.zap && names.includes('.qa-harness-zap.json')) {
+        commands.push(builtIn('zap-staging','security-staging','Verify signed-in staging routes through ZAP Safe Mode'));
+      }
     }
     for (const key of Object.keys(scripts).sort()) {
       if (/^(?:test|lint|check)(?::[a-z0-9_-]+)*$|^(?:typecheck|type-check|e2e)$/i.test(key) &&
@@ -129,6 +132,8 @@ function timestamp(entry) {
 }
 export function reportDate(entry) { return new Date(timestamp(entry)).toLocaleString(); }
 
+const localRoute = /^\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]*$/i;
+
 // Provide UI affordances and existing test names without sending config files or storage states.
 export async function evidence(root) {
   const fragments = [];
@@ -153,7 +158,10 @@ export async function evidence(root) {
         }
         const labels = [...text.matchAll(/<(?:h[1-6]|button|label|a)\b[^>\n]{0,150}>([^<\n]{1,90})|(?:test|it)\(\s*['"]([^'"\n]{1,120})/g)]
           .map(match => match[1] ?? match[2]).filter(value => !/secret|password|token|authorization/i.test(value));
-        if (labels.length) fragments.push({ file: path.relative(root,file), labels: [...new Set(labels)].slice(0,12) });
+        const routes = [...text.matchAll(/\b(?:href|to|path)\s*(?:=|:)\s*(['"])([^'"\n]{1,150})\1/g)]
+          .map(match => match[2]).filter(route => localRoute.test(route));
+        if (labels.length || routes.length) fragments.push({ file: path.relative(root,file),
+          labels: [...new Set(labels)].slice(0,12), routes: [...new Set(routes)].slice(0,8) });
       }
     }
   }
@@ -174,7 +182,7 @@ export function renderRecipe(recipe, config, fixtures = []) {
   if (!Object.hasOwn(assertions, recipe.steps.at(-1).op)) throw Error('The test needs a final assertion.');
   const lines = [];
   for (const step of recipe.steps) {
-    if (step.op === 'goto' && /^\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]*$/i.test(step.value)) lines.push('page.goto(' + literal(step.value) + ')');
+    if (step.op === 'goto' && localRoute.test(step.value)) lines.push('page.goto(' + literal(step.value) + ')');
     else if (step.op === 'reload') lines.push('page.reload()');
     else if (step.op === 'key' && ['Tab','Shift+Tab','Escape','Enter','Space','ArrowUp','ArrowDown'].includes(step.value)) {
       lines.push('page.keyboard.press(' + literal(step.value) + ')');
