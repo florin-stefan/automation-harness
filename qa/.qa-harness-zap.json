@@ -1,0 +1,13 @@
+{
+  "origin": "https://resorts-opera-monsters-announcement.trycloudflare.com",
+  "project": "ui",
+  "session": {
+    "cookie": "session"
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/profile"
+    }
+  ]
+}
