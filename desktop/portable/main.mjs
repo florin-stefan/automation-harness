@@ -192,7 +192,14 @@ app.whenReady().then(async () => {
   handle('rerun', id => locked(async () => {
     const entry = (await history(data,project)).find(item => item.id === id);
     if (!entry) throw Error('Unknown run.');
-    return { runs: [await execute(entry.action, { argument: entry.argument })] };
+    return { runs: [await runner().rerun(project, entry)] };
+  }));
+  handle('handoff', ({ref, run}) => locked(async () => {
+    if (!project || typeof ref !== 'string' || !ref.trim() || typeof run !== 'boolean') throw Error('Enter a release candidate commit or tag.');
+    const result = await runner().handoff(project, ref.trim(), run);
+    const error = await shell.openPath(result.report);
+    if (error) throw Error(error);
+    return {handoff: result};
   }));
   handle('report', async id => {
     const entry = (await history(data,project)).find(item => item.id === id);

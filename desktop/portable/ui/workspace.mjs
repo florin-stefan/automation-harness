@@ -84,6 +84,8 @@ async function run(channel, value) {
       const pre = element('pre', result.proposal.diff);
       show('Review proposed test', pre, button('Discard', async () => { await api.call('approve', false); dialog.close(); $('status').textContent = 'Proposal discarded.'; }),
         button('Approve and run', () => { dialog.close(); return run('approve', true); }, true));
+    } else if (result?.handoff) {
+      $('status').textContent = 'Release ' + result.handoff.status.toLowerCase() + ' · ' + result.handoff.candidate;
     } else if (result?.runs) {
       $('status').textContent = result.runs.map(item => item.entry.outcome + ' · ' + item.entry.title).join('  |  ');
       $('log').textContent = result.runs.map(item => item.log).join('\n');
@@ -169,7 +171,12 @@ dialog.addEventListener('close', () => { if ($('dialog-title').textContent === '
 $('history').onclick = async () => {
   try {
     const rows = await api.call('history');
-    show('Run history', ...(rows.length ? rows.map(item => {
+    show('Run history', button('Release handoff', () => {
+      const [label, ref] = field('Candidate commit or tag', 'text', 'HEAD');
+      const generate = runChecks => { dialog.close(); return run('handoff', {ref:ref.value, run:runChecks}); };
+      show('Release handoff', label, button('Build report', () => generate(false)),
+        button('Run checks and build report', () => generate(true), true));
+    }), ...(rows.length ? rows.map(item => {
       const row = element('div'); row.className = 'row';
       row.append(element('span', item.date + ' · ' + item.outcome + ' · ' + item.title + (item.target ? ' · ' + item.target.name : '')),
         button('Open report', () => api.call('report',item.id)));

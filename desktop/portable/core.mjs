@@ -48,6 +48,9 @@ export async function discover(folder, tools = {}) {
     if (config) {
       commands.push(builtIn('playwright','playwright','Run the repository Playwright suite'));
       if (tools.zap) commands.push(builtIn('zap-passive','security','Observe local HTTP through ZAP Safe Mode'));
+      if (tools.zap && names.includes('.qa-harness-zap.json')) {
+        commands.push(builtIn('zap-staging','security-staging','Verify signed-in staging routes through ZAP Safe Mode'));
+      }
     }
     for (const key of Object.keys(scripts).sort()) {
       if (/^(?:test|lint|check)(?::[a-z0-9_-]+)*$|^(?:typecheck|type-check|e2e)$/i.test(key) &&

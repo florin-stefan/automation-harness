@@ -18,7 +18,7 @@ try {
     dependencies:Object.fromEntries(dependencies.map(name=>[name,desktop.devDependencies[name]])),
     bundleDependencies:dependencies,
   },null,2) + '\n');
-  for (const name of ['cli.mjs','runner.mjs','core.mjs','openapi.mjs','api-checks.mjs','reports.mjs','plugins.mjs','plugin-trust.mjs']) {
+  for (const name of ['cli.mjs','runner.mjs','core.mjs','openapi.mjs','api-checks.mjs','reports.mjs','plugins.mjs','plugin-trust.mjs','handoff.mjs']) {
     await cp(path.join(root,name),path.join(packageDir,name));
   }
   await cp(path.join(root,'ui/brand'),path.join(packageDir,'ui/brand'),{recursive:true});

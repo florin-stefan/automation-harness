@@ -71,6 +71,7 @@ The table covers the cross-platform desktop app and installable CLI. Availabilit
 | Saved API assertions | **Save as check** in Desktop, then run its slash name in either client | Replays a documented request against the active API and compares status and selected JSON fields. |
 | Performance smoke | `/performance` with k6 and a discovered dev script or attached Web URL | Sends five sequential requests to `/`. Records request count, pass rate and latency. |
 | Passive security | `/security` with a repo Playwright config, ZAP and Java | Runs repo Playwright through a loopback ZAP proxy in Safe Mode and records observed HTTP coverage and advisory findings. |
+| Authenticated staging security | `/security-staging` with a [staging profile](#authenticated-zap-checks-on-staging), ZAP and Java | Reuses the repo's login setup. Reports coverage per signed-in route and identifies incomplete scans. |
 | Profile regression pilot | Open this harness repo or run the scripts under `qa/` | Exercises a disposable profile app with API, browser, visual, accessibility and keyboard checks. Can prove that checks detect controlled defects. |
 
 ### Project discovery and startup
@@ -143,6 +144,34 @@ Nested values and array indexes work with pointers such as `/items/0/id`. Run `/
 
 The CLI reads the same tool settings as the portable desktop app when both use the default local data directory.
 
+### Authenticated ZAP checks on staging
+
+Add `.qa-harness-zap.json` next to your Playwright config. Set the HTTPS origin you use for staging, the session cookie name, and the protected requests the journey should make. Use `"session": {"header": "Authorization"}` for a suite that sends bearer tokens. The profile contains names and paths only. Keep credentials in your existing Playwright secret loader or pass `QA_STAGING_*` environment variables to the CLI or Desktop process and read them in your login fixture.
+
+```json
+{
+  "origin": "https://staging.example.com",
+  "project": "signed-in",
+  "session": {"cookie": "session"},
+  "routes": [
+    {"method": "GET", "path": "/api/account"},
+    {
+      "method": "GET",
+      "path": "/checkout",
+      "responseHeader": {"name": "X-Account-State", "value": "signed-in"}
+    }
+  ]
+}
+```
+
+Choose a Playwright `project` that declares your login project as a dependency, or omit it to run the whole suite. The harness preserves configured setup, teardown, storage state, and fixtures. It replaces `baseURL`, sets `QA_WEB_URL` and `WEB_URL`, and skips the configured Playwright dev server. Set any other staging URLs in your fixtures. Passive findings and route evidence are scoped to the configured origin, so use a protected route on that origin to verify sign-in.
+
+Run **/security-staging** from the Desktop picker, then choose **History → Open report**. From the CLI, run `qa-harness run /security-staging` and `qa-harness report --open`. The report lists each expected method and exact path, how often ZAP saw it, and how many requests had the configured credential and an HTTP 2xx response. Use a server-controlled, non-secret `responseHeader` when a route can return 2xx for signed-out users. Query parameters are ignored for matching and omitted from reports.
+
+The result is **Incomplete** if Playwright or its login setup fails, any required route is missing or unverified, or ZAP cannot finish passive processing or read the history. The CLI returns exit code 2. ZAP runs in Safe Mode with advisory findings. For an HTTPS profile, Playwright ignores certificate errors in those test contexts to accept the disposable proxy's certificate. Use a disposable staging identity. The harness discards ZAP history and Playwright run artifacts after the check. Any storage state explicitly saved by the repo's setup remains subject to that repo's cleanup.
+
+To verify the integration locally, install Chromium for the repository's Playwright version and run `npm run test:zap` from `desktop/portable` with `QA_ZAP_JAVA` and `QA_ZAP_JAR` set to absolute paths. The smoke uses OpenSSL to create a temporary HTTPS fixture and exercises successful login, a signed-out redirect, and proxy bypass.
+
 ## Reports and run history
 
 Desktop **History → Open report** generates a branded HTML summary with the outcome, target, timing and the evidence recorded for that run. The CLI writes the summary after each execution. Older entries open in the current format with the data they originally recorded.
@@ -153,7 +182,7 @@ Desktop **History → Open report** generates a branded HTML summary with the ou
 | Repository Playwright and authored specs | Test results when recorded, plus links to Playwright HTML and artifacts. Traces, screenshots and videos depend on the check and repo configuration. |
 | One-off API request | Method, documented path, status and duration. The saved summary omits input values, credentials and the response body. |
 | Saved API check | Expected and received HTTP status, expected JSON field values and a matched, mismatch, missing or unavailable result per field. The report omits actual response field values and full response bodies. |
-| k6 and ZAP | k6 request count, check rate and latency, or ZAP coverage and findings. Both include links to adapter-specific HTML and JSON. |
+| k6 and ZAP | k6 request count, check rate and latency, or ZAP coverage and findings. Authenticated staging runs show each required route and whether sign-in was verified. Both include links to adapter-specific HTML and JSON. |
 
 ```sh
 qa-harness history
@@ -164,7 +193,32 @@ qa-harness report RUN_ID --json
 
 Replace `RUN_ID` with an ID from `history`. A unique ID prefix also works. The latest report can be a failed run. On a headless machine, omit `--open` to print the report path. Copy the full run folder to keep its evidence links usable elsewhere. Desktop offers **Rerun** for failed checks. When the action is still available, it creates a new entry using the current checkout and active target. Repeat one-off API requests from the explorer.
 
-The desktop app and CLI identify projects by their resolved folder path and share a local data directory by default. History, target profiles and saved API checks follow that local project identity. Moving the project changes the lookup path. The CLI accepts `--project <folder>` to work from another directory and `--data <folder>` for isolated settings and run records. For CI, use `--json` and the exit status. Runs return `0` on pass, `1` on test failure, and `2` on a runner error. `--verbose` includes runner logs in human-readable output. `--logo` shows the terminal mark and the bundled logo path.
+The desktop app and CLI identify projects by their resolved folder path and share a local data directory by default. History, target profiles and saved API checks follow that local project identity. Moving the project changes the lookup path. The CLI accepts `--project <folder>` to work from another directory and `--data <folder>` for isolated settings and run records. For CI, use `--json` and the exit status. Runs return `0` on pass, `1` on test failure, and `2` on an incomplete run or runner error. `--verbose` includes runner logs in human-readable output. `--logo` shows the terminal mark and the bundled logo path.
+
+### Release handoff
+
+Commit `.qa-harness-release.json` alongside the repository's Playwright config and [ZAP staging profile](#authenticated-zap-checks-on-staging). Use the same origin in both profiles.
+
+```json
+{
+  "origin": "https://staging.example.com",
+  "revisionPath": "/release-revision",
+  "maxAgeHours": 24
+}
+```
+
+Expose a same-origin, read-only endpoint at `revisionPath` that returns `{"revision":"<full Git commit ID>"}` from the deployed build. The harness queries it without credentials and rejects redirects. Deploy the candidate to that origin, check out the same commit with a clean Git worktree, and ensure Playwright, k6, Java and ZAP are available. Use the repository's ignored files or `QA_STAGING_*` variables for disposable test credentials. Playwright and k6 attach to the release origin, and ZAP checks the signed-in routes from the committed staging profile.
+
+In Desktop, open **History → Release handoff**, enter the candidate tag or commit, and choose **Run checks and build report**. Choose **Build report** to review existing evidence. The CLI provides the same workflow:
+
+```sh
+qa-harness handoff v1.2.0-rc.1 --run --open
+qa-harness handoff v1.2.0-rc.1 --json
+```
+
+The report resolves the ref to a full commit ID, loads the policy from that commit, and links the most recent attempt for each required check on that candidate. Each release run verifies the checkout and deployment before and after execution. The report is **Ready** only when all three required checks pass with fresh evidence. **Missing** means no release run was found, **Stale** means the revision or target differs or the evidence expired, and **Incomplete** covers cases such as a dirty checkout, missing native results, skipped or flaky Playwright tests, unverified signed-in routes, or unfinished passive processing. A newer incomplete attempt blocks handoff even if an earlier attempt passed. The k6 requirement runs the five-request smoke check. Its report includes latency for inspection.
+
+For CI, archive the project history directory so the result links travel with the handoff HTML and JSON. Run with `--data` outside the project checkout if you use an isolated data directory. The handoff CLI returns `0` for Ready, `1` for Blocked, and `2` if it could not build the report. To reproduce a blocked result, open its linked report, correct the recorded condition, and run the handoff again from the same commit. Run `npm run test:handoff` from `desktop/portable` with `K6_BIN`, `QA_ZAP_JAVA`, and `QA_ZAP_JAR` to exercise the workflow against the disposable fixture.
 
 ## Modularity and extension points
 
@@ -333,9 +387,19 @@ git tag v0.18.0-preview.2
 git push origin v0.18.0-preview.2
 ```
 
-The [Preview release workflow](.github/workflows/preview-release.yml) runs the desktop and CLI matrices and the profile regression proofs. After they pass, it collects the five tested packages, generates `SHA256SUMS.txt`, and waits for GitHub to show the new draft before uploading the files. It checks GitHub's uploaded asset digests and the tag's commit before publishing the draft as a prerelease. A failed check prevents publication. Rerunning a failed publication can resume the workflow's draft for the same tag and commit.
+Push a candidate tag such as `v0.18.0-rc.1` or `v0.18.0-preview.3` to start the [Preview release workflow](.github/workflows/preview-release.yml). The version must match both desktop package manifests. The workflow runs the desktop and CLI matrices, profile regression proofs, and the staging release handoff. **Ready** staging evidence must match the tag, full commit, and workflow run and still be within the policy's evidence window when publication starts and when the draft goes public.
 
-To verify the entire build and test pipeline without publishing, run **Preview release** manually from Actions and enter a tag matching the selected branch's package version. The run keeps the packages and checksum file in the `preview-with-checksums` artifact. Existing previews are available on the [Releases page](https://github.com/florin-stefan/automation-harness/releases).
+Configure the **staging** GitHub Actions environment before pushing a tag:
+
+1. Set the environment variable `QA_STAGING_ORIGIN` to the exact HTTPS origin in the committed [release handoff policy](#release-handoff). Set `QA_RELEASE_PROJECT` to the repository-relative staging test package if it lives in a subdirectory. It defaults to the repository root. The package needs an npm lockfile, a Playwright configuration, and the committed release and ZAP profiles.
+2. If the login fixture needs credentials, add `QA_STAGING_USERNAME` and `QA_STAGING_PASSWORD` as environment secrets. The workflow passes them to the staging check step, and Playwright reads them from the environment.
+3. Have your staging deployment serve the candidate commit at the policy's revision endpoint. The workflow waits up to five minutes for that commit to appear before running the checks.
+
+Download **staging-release-handoff** from the Actions run and open `index.html`. It links to each check's verdict, revision and metrics and includes a machine-readable `handoff.json`. Failed or incomplete runs publish the report as an Actions artifact. The uploaded report contains summary data. Playwright traces, raw logs, and authentication state stay on the runner.
+
+After all jobs pass, the workflow collects the five tested packages and generates `SHA256SUMS.txt`. The publisher waits for the draft to appear, verifies GitHub's uploaded asset digests, and confirms that the tag still points to the candidate before publishing. Retrying a failed publish can resume the same draft while its handoff remains fresh.
+
+To verify the pipeline manually, run **Preview release** from Actions on the candidate ref and enter a tag matching its package version. The run keeps the report and, when Ready, the packages and checksums in Actions artifacts. Existing previews are available on the [Releases page](https://github.com/florin-stefan/automation-harness/releases).
 
 ### Separate native macOS preview
 

@@ -5,7 +5,7 @@ import { containedFile } from './plugins.mjs';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g,
   char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
-const symbol = { Passed: '✓', Failed: '×', 'Run error': '!' };
+const symbol = { Passed: '✓', Failed: '×', Incomplete: '!', 'Run error': '!' };
 const palette = value => value === 'Passed' || value === 'Matched' ? 'pass'
   : value === 'Failed' || value === 'Mismatch' || value === 'Missing' ? 'fail' : 'warn';
 const badge = (value, mark = '') => '<span class="badge ' + palette(value) + '">' + escape(mark + value) + '</span>';
@@ -42,11 +42,21 @@ export async function writeReport(folder, entry, project) {
     ['report.json','k6-summary.json','zap-findings.json','good/summary.json','playwright-results.json'].map(file => readJSON(folder,file)));
   const metrics = [];
   if (entry.target?.name) metrics.push(['Target profile', entry.target.name]);
-  if (result?.origin || result?.target || perf?.target) metrics.push(['Endpoint', result?.origin ?? result?.target ?? perf?.target]);
+  const endpoint = result?.origin ?? result?.target ?? perf?.target ?? zap?.target;
+  if (endpoint) metrics.push(['Endpoint', endpoint]);
   if (Number.isInteger(result?.status)) metrics.push(['HTTP status', result.status]);
   if (Number.isFinite(result?.elapsedMs)) metrics.push(['Response time', ms(result.elapsedMs)]);
   if (Number.isFinite(entry.durationMs)) metrics.push(['Run duration', ms(entry.durationMs)]);
   const parts = [];
+  if (entry.release) {
+    const {candidate, before, after} = entry.release;
+    const rows = [['Before',before],['After',after]].map(([label, observation]) => [
+      escape(label), code(observation?.checkout ?? 'Unavailable'), code(observation?.deployment ?? 'Unavailable'),
+      escape(observation?.issue ?? (observation?.clean ? 'Clean checkout' : 'Unavailable')),
+    ]);
+    parts.push(section('Release verification', note('Candidate ' + candidate) +
+      table(['Observation','Checkout commit','Deployed commit','Verification'], rows)));
+  }
   if (entry.action?.startsWith('plugin.')) {
     metrics.push(['Check runner', '/plugin:' + entry.action.slice('plugin.'.length)]);
     if (entry.argument) metrics.push(['Argument', entry.argument]);
@@ -79,8 +89,13 @@ export async function writeReport(folder, entry, project) {
   if (zap) {
     parts.push(section('Passive security', note(zap.detail) +
       table(['Observed origin','HTTP messages'], zap.coverage.map(item => [code(item.origin), escape(item.messages)])) +
+      (zap.queueDrained === undefined ? '' : note(zap.queueDrained ? 'Passive processing finished.' : 'Passive processing did not finish. Findings may be partial.')) +
       (zap.findings.length ? table(['Risk','Rule','Finding','Origin'], zap.findings.map(item =>
         [escape(item.risk), code(item.rule), escape(item.name), code(item.origin)])) : note('No advisory findings were recorded.'))));
+    if (zap.routes) {
+      parts.push(section('Signed-in routes', table(['Expected request','Observed','Signed-in responses','Coverage'],
+        zap.routes.map(route => [code(route.method + ' ' + route.path), escape(route.observed), escape(route.signedIn), badge(route.status)]))));
+    }
   }
   if (result?.findings?.length) {
     parts.push(section('Findings', '<ul>' + result.findings.map(item => '<li>' + escape(item) + '</li>').join('') + '</ul>'));

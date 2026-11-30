@@ -4,8 +4,10 @@ import { check, sleep } from 'k6';
 const requests = 5;
 const target = __ENV.QA_K6_TARGET;
 const output = __ENV.QA_K6_OUTPUT;
-if (!/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?\/$/.test(target || '') || !output) {
-  throw new Error('The smoke check requires a local loopback server and an output directory.');
+const local = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?\/$/.test(target || '');
+const release = target === __ENV.QA_K6_RELEASE_TARGET + '/' && /^https:\/\/[^/]+\/$/.test(target || '');
+if ((!local && !release) || !output) {
+  throw new Error('The smoke check requires a loopback server or configured release origin and an output directory.');
 }
 
 export const options = {

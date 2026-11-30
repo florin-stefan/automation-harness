@@ -159,6 +159,7 @@ try {
     console.log('Running k6 smoke against', report.target);
     job = launch(k6, ['run', '--no-color', '--quiet', smoke], {
       ...env, K6_NO_USAGE_REPORT: 'true',
+      QA_K6_RELEASE_TARGET: env.QA_RELEASE_TARGET ?? '',
       QA_K6_TARGET: new URL('/', report.target).href,
       QA_K6_OUTPUT: output,
     });
@@ -167,10 +168,10 @@ try {
     console.log('Checking', report.target);
     job = launch(process.execPath, [fileURLToPath(new URL('./site.mjs', import.meta.url)), root, action, output, report.target],
       { ...env, PLAYWRIGHT_BROWSERS_PATH: bundledBrowsers });
-  } else if (action === 'zap-passive') {
+  } else if (action === 'zap-passive' || action === 'zap-staging') {
     const require = createRequire(path.join(root, 'package.json'));
     const cli = require.resolve('@playwright/test/cli');
-    const code = await runPassive({ root, output, config, cli, port: await freePort(), launch });
+    const code = await runPassive({ root, output, config, cli, port: await freePort(), launch, env, staging: action === 'zap-staging' });
     job = { finished: Promise.resolve({ code }) };
   } else if (action === 'playwright') {
     const require = createRequire(path.join(root, 'package.json'));

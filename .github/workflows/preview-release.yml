@@ -41,8 +41,78 @@ jobs:
     needs: validate
     uses: ./.github/workflows/pilot.yml
 
+  handoff:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: staging
+    env:
+      QA_RELEASE_PROJECT: ${{ vars.QA_RELEASE_PROJECT }}
+      QA_STAGING_ORIGIN: ${{ vars.QA_STAGING_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Resolve the committed staging project
+        id: project
+        run: |
+          project="$(node .github/scripts/staging-handoff.mjs project "$PREVIEW_TAG" "$GITHUB_SHA")"
+          printf 'folder=%s\n' "$project" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install staging test dependencies
+        env:
+          PROJECT_DIR: ${{ steps.project.outputs.folder }}
+        run: |
+          npm ci --prefix desktop/portable
+          npm run --prefix desktop/portable stage
+          npm ci --prefix "$PROJECT_DIR"
+          node "$PROJECT_DIR/node_modules/@playwright/test/cli.js" install --with-deps
+      - name: Install verified k6 and ZAP releases
+        run: |
+          tools="$RUNNER_TEMP/staging-tools"
+          mkdir -p "$tools"
+          cd "$tools"
+          curl -fsSL --retry 3 -O https://github.com/grafana/k6/releases/download/v1.5.0/k6-v1.5.0-linux-amd64.tar.gz
+          curl -fsSL --retry 3 -O https://github.com/zaproxy/zaproxy/releases/download/v2.17.1/ZAP_2.17.1_Linux.tar.gz
+          sha256sum --check <<'SHA256'
+          5ec7c7800ffedac41b9346c55fa7a4a73b4711b0d05d7226f1b8494748878263  k6-v1.5.0-linux-amd64.tar.gz
+          422ef5424c291a6ed7154894e83df3f4e6fbad511465c0ceaf0fc47b0eb24a58  ZAP_2.17.1_Linux.tar.gz
+          SHA256
+          tar -xzf k6-v1.5.0-linux-amd64.tar.gz
+          tar -xzf ZAP_2.17.1_Linux.tar.gz
+          test -x "$tools/k6-v1.5.0-linux-amd64/k6"
+          test -s "$tools/ZAP_2.17.1/zap-2.17.1.jar"
+          printf 'K6_BIN=%s\nQA_ZAP_JAVA=%s\nQA_ZAP_JAR=%s\n' \
+            "$tools/k6-v1.5.0-linux-amd64/k6" "$(command -v java)" "$tools/ZAP_2.17.1/zap-2.17.1.jar" >> "$GITHUB_ENV"
+      - name: Run the staging release handoff
+        id: evidence
+        env:
+          QA_STAGING_USERNAME: ${{ secrets.QA_STAGING_USERNAME }}
+          QA_STAGING_PASSWORD: ${{ secrets.QA_STAGING_PASSWORD }}
+        run: node .github/scripts/staging-handoff.mjs run "$PREVIEW_TAG" "$GITHUB_SHA" "$RUNNER_TEMP/release-handoff"
+      - name: Record setup failures
+        if: ${{ !cancelled() && steps.evidence.outcome != 'success' }}
+        run: |
+          if [ ! -f "$RUNNER_TEMP/release-handoff/handoff.json" ]; then
+            node .github/scripts/staging-handoff.mjs setup-failed "$PREVIEW_TAG" "$GITHUB_SHA" "$RUNNER_TEMP/release-handoff"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: staging-release-handoff
+          path: ${{ runner.temp }}/release-handoff/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
   prepare:
-    needs: [desktop, cli, profile]
+    needs: [desktop, cli, profile, handoff]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +132,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: prepare
+    needs: [prepare, handoff]
     permissions:
       actions: read
       contents: write
@@ -75,6 +145,10 @@ jobs:
         with:
           name: preview-with-checksums
           path: preview
-      - run: node .github/scripts/preview-release.mjs publish "$PREVIEW_TAG" preview
+      - uses: actions/download-artifact@v4
+        with:
+          name: staging-release-handoff
+          path: staging-release-handoff
+      - run: node .github/scripts/preview-release.mjs publish "$PREVIEW_TAG" preview staging-release-handoff/handoff.json
         env:
           GH_TOKEN: ${{ github.token }}

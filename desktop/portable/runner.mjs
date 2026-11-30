@@ -8,6 +8,7 @@ import { discoverOpenAPI, sendOperation } from './openapi.mjs';
 import { apiCheckPrefix, compareAPIResponse, loadAPIChecks } from './api-checks.mjs';
 import { pluginReport } from './plugins.mjs';
 import { pluginTrustStatus, trustedPluginFile } from './plugin-trust.mjs';
+import { observeRelease, releaseChecks, releasePlan, writeHandoff } from './handoff.mjs';
 
 export function createRunner({ resources, data, settings, electron = false }) {
   const require = createRequire(path.join(resources, 'package.json'));
@@ -69,7 +70,7 @@ export function createRunner({ resources, data, settings, electron = false }) {
     await writeFile(stamp, 'ready\n');
   }
 
-  async function execute(project, action, { approvedSource, argument } = {}) {
+  async function execute(project, action, { approvedSource, argument, release } = {}) {
     const check = project.commands.find(command => command.id === action && !command.instructions);
     if (!check) throw Error('This check is unavailable in the current project.');
     const trustedFile = check.pluginEntry ? await trustedPluginFile(data, project, check) : undefined;
@@ -78,12 +79,18 @@ export function createRunner({ resources, data, settings, electron = false }) {
     const output = path.join(historyRoot(data, project), id);
     await mkdir(output, { recursive: true });
     const startedAt = new Date().toISOString();
+    const target = release ? {name: 'Release candidate', web: release.origin} : project.targets.selected;
+    const verification = release ? {candidate: release.candidate, origin: release.origin, revisionPath: release.revisionPath} : null;
     let report = 'report.json';
     let result;
     try {
       const env = environment({ QA_DESKTOP_OUTPUT: output, QA_REPORTS: '1' });
-      const target = project.targets.selected;
-      if (target) {
+      if (release) {
+        verification.before = await observeRelease(project.folder, release);
+        if (verification.before.issue) throw Error(verification.before.issue);
+        env.QA_RELEASE_TARGET = release.origin;
+      }
+      if (target && action !== 'zap-staging') {
         env.QA_WEB_URL = target.web;
         env.WEB_URL = target.web;
         if (target.api) env.API_URL = target.api;
@@ -122,10 +129,15 @@ export function createRunner({ resources, data, settings, electron = false }) {
         if (['page','a11y'].includes(action) || action.endsWith('.spec.cjs')) await browsers();
         if (project.harness) env.QA_PROFILE_PILOT = '1';
         if (action === 'k6-smoke') { env.QA_K6_BIN = (await tools()).k6; report = 'k6-report.html'; }
-        if (action === 'zap-passive') {
+        if (action === 'zap-passive' || action === 'zap-staging') {
           env.QA_ZAP_JAVA = (await tools()).zap;
           env.QA_ZAP_JAR = settings.zapJar;
           report = 'zap-report.html';
+        }
+        if (action === 'zap-staging' || (release && action === 'playwright')) {
+          for (const [name, value] of Object.entries(process.env)) {
+            if (/^QA_STAGING_[A-Z0-9_]+$/.test(name)) env[name] = value;
+          }
         }
         result = await node([path.join(resources, 'package-run.mjs'), action, project.manager,
           project.start ?? '', project.startBody, project.config ?? '', output], project.folder, env);
@@ -134,8 +146,17 @@ export function createRunner({ resources, data, settings, electron = false }) {
       result = {code: 2, log: [result?.log, error.message].filter(Boolean).join('\n')};
       if (check.pluginEntry) await put(path.join(output, report), { error: error.message });
     }
+    if (verification?.before && !verification.before.issue) {
+      verification.after = await observeRelease(project.folder, release);
+      if (verification.after.issue) result.log += '\n' + verification.after.issue;
+    }
     await writeFile(path.join(output, 'runner.log'), result.log);
-    const entry = { id, action, title: check.detail, startedAt, durationMs: Date.now() - Date.parse(startedAt), outcome: result.code === 0 ? 'Passed' : result.code === 1 ? 'Failed' : 'Run error', report, target: project.targets.selected };
+    const zap = report === 'zap-report.html' ? await json(path.join(output, 'zap-findings.json'), {}) : {};
+    const releaseIncomplete = verification && (!verification.before || verification.before.issue || verification.after?.issue);
+    const outcome = zap.status === 'Incomplete' || releaseIncomplete ? 'Incomplete' : result.code === 0 ? 'Passed' : result.code === 1 ? 'Failed' : 'Run error';
+    const recordedTarget = action === 'zap-staging' && !release ? (zap.target ? {name: 'Staging', web: zap.target} : null) : target;
+    const entry = { id, action, title: check.detail, startedAt, durationMs: Date.now() - Date.parse(startedAt), outcome, report, target: recordedTarget };
+    if (verification) entry.release = verification;
     if (check.pluginEntry && argument) entry.argument = argument;
     await put(path.join(output, 'run.json'), entry);
     return { entry, log: result.log };
@@ -191,5 +212,27 @@ export function createRunner({ resources, data, settings, electron = false }) {
     }
   }
 
-  return { openProject, execute };
+  async function handoff(project, ref, run) {
+    const plan = await releasePlan(project.folder, ref);
+    if (run) {
+      const attached = await releaseProject(project, plan);
+      for (const rule of releaseChecks) {
+        if (attached.commands.some(command => command.id === rule.action)) await execute(attached, rule.action, {release: plan});
+      }
+    }
+    return writeHandoff(data, project, plan);
+  }
+
+  async function releaseProject(project, plan) {
+    const {commands} = await discover(project.folder, {...await tools(), target: {web: plan.origin}});
+    return {...project, commands};
+  }
+
+  async function rerun(project, entry) {
+    if (!entry.release) return execute(project, entry.action, {argument: entry.argument});
+    const plan = await releasePlan(project.folder, entry.release.candidate);
+    return execute(await releaseProject(project, plan), entry.action, {release: plan});
+  }
+
+  return { openProject, execute, handoff, rerun };
 }

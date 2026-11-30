@@ -11,8 +11,10 @@
     "dist:cli": "node pack-cli.mjs",
     "stage": "node stage.mjs",
     "start": "npm run stage && electron .",
-    "test": "npm run stage && node --test core.test.mjs",
+    "test": "npm run stage && node --test core.test.mjs ../zap-passive.test.mjs",
     "test:cli": "node cli-smoke.mjs",
+    "test:zap": "npm run stage && node zap-smoke.mjs",
+    "test:handoff": "npm run stage && node zap-smoke.mjs --handoff",
     "dist": "npm run stage && electron-builder --publish never"
   },
   "devDependencies": {
@@ -28,7 +30,7 @@
     "productName": "QA Harness Desktop",
     "icon": "ui/brand/qa-harness.png",
     "directories": { "output": "../dist/cross-platform" },
-    "files": ["main.mjs", "core.mjs", "runner.mjs", "reports.mjs", "openapi.mjs", "api-checks.mjs", "plugins.mjs", "plugin-trust.mjs", "preload.cjs", "ui/**", "package.json"],
+    "files": ["main.mjs", "core.mjs", "runner.mjs", "reports.mjs", "openapi.mjs", "api-checks.mjs", "plugins.mjs", "plugin-trust.mjs", "handoff.mjs", "preload.cjs", "ui/**", "package.json"],
     "extraResources": [{ "from": "staged", "to": "runner" }, { "from": "../../LICENSE", "to": "QA-Harness-LICENSE.txt" }],
     "mac": { "target": "dmg", "identity": null },
     "win": { "target": "nsis", "signAndEditExecutable": false },

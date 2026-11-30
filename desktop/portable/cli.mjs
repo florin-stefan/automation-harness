@@ -27,6 +27,7 @@ function usage(mark) {
   qa-harness ask "Check the home page"  Select existing checks using OpenAI
   qa-harness history                 List recent runs
   qa-harness report [run-id] [--open] Build or open a readable report
+  qa-harness handoff REF [--run] [--open] Verify release evidence, optionally run the checks
   qa-harness trust [status|grant|revoke] Manage trust for this project's plugins
   qa-harness api list                Discover operations at the active API target
   qa-harness targets                 Show saved local targets
@@ -86,7 +87,7 @@ async function route(prompt, project) {
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     project:{type:'string'}, data:{type:'string'}, web:{type:'string'}, api:{type:'string'},
-    json:{type:'boolean'}, open:{type:'boolean'}, verbose:{type:'boolean'}, logo:{type:'boolean'},
+    json:{type:'boolean'}, open:{type:'boolean'}, run:{type:'boolean'}, verbose:{type:'boolean'}, logo:{type:'boolean'},
     help:{type:'boolean',short:'h'}, version:{type:'boolean'},
   } });
   const [command, ...args] = positionals;
@@ -122,7 +123,7 @@ async function main() {
     }
     print(results, results.map(({entry,log,report}) =>
       mark + '  ' + entry.outcome + '  ' + entry.title + '\n     ' + report + (values.verbose ? '\n' + log : '')).join('\n'));
-    process.exitCode = results.some(({entry}) => entry.outcome === 'Run error') ? 2
+    process.exitCode = results.some(({entry}) => ['Incomplete','Run error'].includes(entry.outcome)) ? 2
       : results.some(({entry}) => entry.outcome === 'Failed') ? 1 : 0;
   }
 
@@ -172,6 +173,13 @@ async function main() {
     const report = await writeReport(path.join(historyRoot(data,project),entry.id),entry,project);
     print({entry,report}, mark + '  ' + entry.outcome + '  ' + entry.title + '\n     ' + report);
     if (values.open) await openReport(report);
+  } else if (command === 'handoff') {
+    if (args.length !== 1) throw Error('Use qa-harness handoff REF [--run] [--open].');
+    const handoff = await runner.handoff(project, args[0], values.run);
+    print(handoff, mark + '  Release ' + handoff.status.toLowerCase() + ' · ' + handoff.candidate + '\n' +
+      handoff.checks.map(check => '  ' + check.status + ' · ' + check.name + ' · ' + check.detail).join('\n') + '\n     ' + handoff.report);
+    if (values.open) await openReport(handoff.report);
+    process.exitCode = handoff.status === 'Ready' ? 0 : 1;
   } else if (command === 'targets') {
     const [operation,name] = args;
     if (operation === 'save' && name && values.web) await setTargetProfile(data,project,{name,web:values.web,api:values.api ?? ''});

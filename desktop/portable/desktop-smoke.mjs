@@ -1,6 +1,7 @@
 import { _electron as electron } from 'playwright';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -29,6 +30,14 @@ try {
     }));
     process.exitCode = 1;
   `);
+  const git = (...args) => execFileSync('git', args, {cwd:project, encoding:'utf8', stdio:['ignore','pipe','pipe']}).trim();
+  await writeFile(path.join(project,'.qa-harness-release.json'), JSON.stringify({
+    origin:'https://staging.example.test', revisionPath:'/release-revision',
+  }));
+  git('init');
+  git('add', '.');
+  git('-c','user.name=QA Fixture','-c','user.email=qa@example.invalid','-c','commit.gpgsign=false','commit','-m','Desktop smoke fixture');
+  const candidate = git('rev-parse', 'HEAD');
   const args = ['--user-data-dir=' + path.join(dir,'profile')];
   if (process.env.QA_TEST_NO_SANDBOX) args.push('--no-sandbox');
   instance = await electron.launch({executablePath:target,args});
@@ -56,7 +65,13 @@ try {
   await window.getByRole('button',{name:'History',exact:true}).click();
   await window.getByRole('button',{name:'Open report',exact:true}).waitFor();
   assert.match(await window.locator('#dialog-body').innerText(),/Passed · npm run test:unit/);
-  await window.getByRole('button',{name:'Close',exact:true}).click();
+  await window.getByRole('button',{name:'Release handoff',exact:true}).click();
+  await expect(window.getByLabel('Candidate commit or tag')).toHaveValue('HEAD');
+  await window.getByRole('button',{name:'Build report',exact:true}).click();
+  await expect(window.locator('#status')).toHaveText('Release blocked · ' + candidate);
+  const handoffHTML = await readFile(await instance.evaluate(() => globalThis.smokeReport), 'utf8');
+  assert.ok(handoffHTML.includes(candidate) && handoffHTML.includes('Missing'));
+  await instance.evaluate(() => { globalThis.smokeReport = undefined; });
   await request.fill('/plugin:checkout guest');
   await window.getByRole('button',{name:/plugin:checkout.*Check checkout totals/}).click();
   await expect(window.locator('#status')).toContainText('Project plugin trust is required.');
